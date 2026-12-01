@@ -3,6 +3,8 @@
 
 #include "test_framework.h"
 
+#include <string>
+
 #include "index/bm25.h"
 #include "index/inverted_index.h"
 
@@ -79,4 +81,15 @@ TEST(EmptyIndexReturnsNoResults) {
   Bm25Ranker ranker(index);
   auto results = ranker.Search("anything", 10);
   ASSERT_TRUE(results.empty());
+}
+
+TEST(SnippetNeverSplitsMultiByteCharacter) {
+  InvertedIndex index;
+  // 279 ASCII bytes then a 2-byte "é": a naive 280-byte cut splits it.
+  std::string body(279, 'a');
+  body += "\xC3\xA9 tail";
+  index.AddDocument({"https://a.example/utf8", "UTF-8", body});
+  const auto* meta = index.GetDocumentMeta(0);
+  ASSERT_TRUE(meta != nullptr);
+  ASSERT_EQ(meta->snippet.size(), 279u);
 }

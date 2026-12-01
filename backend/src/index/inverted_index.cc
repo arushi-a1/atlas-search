@@ -21,7 +21,14 @@ DocId InvertedIndex::AddDocument(const IndexedDocument& doc) {
   DocumentMeta meta;
   meta.url = doc.url;
   meta.title = doc.title;
-  meta.snippet = doc.body_text.substr(0, std::min<size_t>(280, doc.body_text.size()));
+  // Cut at 280 bytes, backing off so a multi-byte UTF-8 character is never
+  // split (a split character makes the JSON response invalid).
+  size_t cut = std::min<size_t>(280, doc.body_text.size());
+  while (cut > 0 && cut < doc.body_text.size() &&
+         (static_cast<unsigned char>(doc.body_text[cut]) & 0xC0) == 0x80) {
+    --cut;
+  }
+  meta.snippet = doc.body_text.substr(0, cut);
   meta.body_length = static_cast<uint32_t>(body_tokens.size());
   meta.title_length = static_cast<uint32_t>(title_tokens.size());
   documents_.push_back(std::move(meta));
@@ -48,36 +55,50 @@ DocId InvertedIndex::AddDocument(const IndexedDocument& doc) {
   return id;
 }
 
-const std::vector<Posting>* InvertedIndex::GetPostings(
+std::shared_lock<std::shared_mutex> InvertedIndex::ReadLock() const {
+  return std::shared_lock<std::shared_mutex>(mutex_);
+}
+
+const std::vector<Posting>* InvertedIndex::GetPostingsLocked(
     const std::string& term) const {
-  std::shared_lock<std::shared_mutex> lock(mutex_);
   auto it = postings_.find(term);
-  if (it == postings_.end()) return nullptr;
-  return &it->second;
+  return it == postings_.end() ? nullptr : &it->second;
 }
 
-const DocumentMeta* InvertedIndex::GetDocumentMeta(DocId id) const {
-  std::shared_lock<std::shared_mutex> lock(mutex_);
-  if (id >= documents_.size()) return nullptr;
-  return &documents_[id];
+const DocumentMeta* InvertedIndex::GetDocumentMetaLocked(DocId id) const {
+  return id < documents_.size() ? &documents_[id] : nullptr;
 }
 
-size_t InvertedIndex::DocumentCount() const {
-  std::shared_lock<std::shared_mutex> lock(mutex_);
-  return documents_.size();
-}
-
-double InvertedIndex::AverageBodyLength() const {
-  std::shared_lock<std::shared_mutex> lock(mutex_);
+double InvertedIndex::AverageBodyLengthLocked() const {
   if (documents_.empty()) return 0.0;
   return static_cast<double>(total_body_length_) / documents_.size();
 }
 
+const std::vector<Posting>* InvertedIndex::GetPostings(
+    const std::string& term) const {
+  auto lock = ReadLock();
+  return GetPostingsLocked(term);
+}
+
+const DocumentMeta* InvertedIndex::GetDocumentMeta(DocId id) const {
+  auto lock = ReadLock();
+  return GetDocumentMetaLocked(id);
+}
+
+size_t InvertedIndex::DocumentCount() const {
+  auto lock = ReadLock();
+  return DocumentCountLocked();
+}
+
+double InvertedIndex::AverageBodyLength() const {
+  auto lock = ReadLock();
+  return AverageBodyLengthLocked();
+}
+
 uint32_t InvertedIndex::DocFrequency(const std::string& term) const {
-  std::shared_lock<std::shared_mutex> lock(mutex_);
-  auto it = postings_.find(term);
-  if (it == postings_.end()) return 0;
-  return static_cast<uint32_t>(it->second.size());
+  auto lock = ReadLock();
+  const auto* postings = GetPostingsLocked(term);
+  return postings == nullptr ? 0 : static_cast<uint32_t>(postings->size());
 }
 
 }  // namespace index

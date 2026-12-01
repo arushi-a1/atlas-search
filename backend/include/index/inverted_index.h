@@ -55,6 +55,16 @@ class InvertedIndex {
   double AverageBodyLength() const;
   uint32_t DocFrequency(const std::string& term) const;
 
+  // Hot-path access for the ranker: take one reader lock per query with
+  // ReadLock(), then use the *Locked accessors, which assume it is held.
+  // The locking accessors above cost an atomic op each; calling them per
+  // posting made every query thread contend on the same cache line.
+  std::shared_lock<std::shared_mutex> ReadLock() const;
+  const std::vector<Posting>* GetPostingsLocked(const std::string& term) const;
+  const DocumentMeta* GetDocumentMetaLocked(DocId id) const;
+  size_t DocumentCountLocked() const { return documents_.size(); }
+  double AverageBodyLengthLocked() const;
+
  private:
   mutable std::shared_mutex mutex_;
   std::unordered_map<std::string, std::vector<Posting>> postings_;
