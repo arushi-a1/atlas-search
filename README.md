@@ -8,6 +8,14 @@ React frontend -- all containerized with Prometheus/Grafana monitoring.
 Built as a portfolio project extending an original C++ HTTP server
 implementation with a full search-engine stack around it.
 
+## Demo
+
+<!-- VIDEO: drag docs/screenshots/atlas-demo.webm into this README in GitHub's web editor and replace this line with the link it generates -->
+
+Phrase search over a corpus of Wikipedia articles fetched by the crawler, ranked with BM25:
+
+![Atlas search results for "inverted index"](docs/screenshots/atlas-search-phrase.png)
+
 ## Features
 
 - **Crawler**: BFS frontier, `robots.txt` (Allow/Disallow precedence,
