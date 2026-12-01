@@ -8,6 +8,7 @@ React frontend -- all containerized with Prometheus/Grafana monitoring.
 ## Demo
 
 Phrase search over a corpus of Wikipedia articles fetched by the crawler, ranked with BM25:
+
 [atlas-demo.webm](https://github.com/user-attachments/assets/36c50cf0-dade-47df-90f4-22c9b5a439ee)
 
 ## Features
