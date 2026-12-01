@@ -5,9 +5,6 @@ crawler, an inverted index with BM25 ranking and phrase search, a REST
 API served by a custom C++ HTTP server, Redis-backed query caching, and a
 React frontend -- all containerized with Prometheus/Grafana monitoring.
 
-Built as a portfolio project extending an original C++ HTTP server
-implementation with a full search-engine stack around it.
-
 ## Demo
 
 <!-- VIDEO: drag docs/screenshots/atlas-demo.webm into this README in GitHub's web editor and replace this line with the link it generates -->
