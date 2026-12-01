@@ -50,7 +50,9 @@ class Bm25Ranker {
   std::vector<SearchResult> Search(const std::string& query, size_t top_k) const;
 
  private:
-  double ScoreTerm(const std::string& term, const Posting& posting) const;
+  // Caller must hold index_.ReadLock(). idf and avg_len are per-term
+  // constants, computed once rather than per posting.
+  double ScorePosting(const Posting& posting, double idf, double avg_len) const;
   bool PhraseMatches(const std::vector<QueryClause>& clauses, DocId doc_id) const;
 
   const InvertedIndex& index_;

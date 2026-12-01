@@ -50,18 +50,9 @@ std::vector<QueryClause> QueryParser::Parse(const std::string& query) {
 Bm25Ranker::Bm25Ranker(const InvertedIndex& index, Bm25Params params)
     : index_(index), params_(params) {}
 
-double Bm25Ranker::ScoreTerm(const std::string& term,
-                              const Posting& posting) const {
-  size_t n = index_.DocumentCount();
-  uint32_t df = index_.DocFrequency(term);
-  if (df == 0 || n == 0) return 0.0;
-
-  // Standard BM25 IDF with the +1 smoothing to keep it non-negative for
-  // common terms.
-  double idf = std::log(1.0 + (static_cast<double>(n) - df + 0.5) / (df + 0.5));
-
-  const DocumentMeta* meta = index_.GetDocumentMeta(posting.doc_id);
-  double avg_len = std::max(1.0, index_.AverageBodyLength());
+double Bm25Ranker::ScorePosting(const Posting& posting, double idf,
+                                 double avg_len) const {
+  const DocumentMeta* meta = index_.GetDocumentMetaLocked(posting.doc_id);
 
   double body_score = 0.0;
   if (posting.body_freq > 0 && meta != nullptr) {
@@ -93,11 +84,14 @@ bool Bm25Ranker::PhraseMatches(const std::vector<QueryClause>& clauses,
     // Gather sorted body positions per term in the phrase for this doc.
     std::vector<const std::vector<uint32_t>*> position_lists;
     for (const auto& term : clause.terms) {
-      const std::vector<Posting>* postings = index_.GetPostings(term);
+      const std::vector<Posting>* postings = index_.GetPostingsLocked(term);
       if (postings == nullptr) return false;
-      auto it = std::find_if(postings->begin(), postings->end(),
-                              [doc_id](const Posting& p) { return p.doc_id == doc_id; });
-      if (it == postings->end() || it->body_positions.empty()) return false;
+      // Postings are appended in increasing doc_id order, so binary search.
+      auto it = std::lower_bound(postings->begin(), postings->end(), doc_id,
+                                 [](const Posting& p, DocId id) { return p.doc_id < id; });
+      if (it == postings->end() || it->doc_id != doc_id || it->body_positions.empty()) {
+        return false;
+      }
       position_lists.push_back(&it->body_positions);
     }
 
@@ -125,6 +119,12 @@ std::vector<SearchResult> Bm25Ranker::Search(const std::string& query,
                                               size_t top_k) const {
   std::vector<QueryClause> clauses = QueryParser::Parse(query);
 
+  // One reader lock for the whole query (also keeps the posting and meta
+  // pointers below valid if a writer is adding documents concurrently).
+  auto lock = index_.ReadLock();
+  const double n = static_cast<double>(index_.DocumentCountLocked());
+  const double avg_len = std::max(1.0, index_.AverageBodyLengthLocked());
+
   std::unordered_map<DocId, double> scores;
   std::unordered_set<std::string> seen_terms;
 
@@ -132,10 +132,15 @@ std::vector<SearchResult> Bm25Ranker::Search(const std::string& query,
     for (const auto& term : clause.terms) {
       if (Tokenizer::IsStopWord(term) && clauses.size() > 1) continue;
       if (!seen_terms.insert(term).second) continue;  // score each term once
-      const std::vector<Posting>* postings = index_.GetPostings(term);
-      if (postings == nullptr) continue;
+      const std::vector<Posting>* postings = index_.GetPostingsLocked(term);
+      if (postings == nullptr || postings->empty()) continue;
+      // Standard BM25 IDF with the +1 smoothing to keep it non-negative for
+      // common terms.
+      const double df = static_cast<double>(postings->size());
+      const double idf = std::log(1.0 + (n - df + 0.5) / (df + 0.5));
+      scores.reserve(scores.size() + postings->size());
       for (const auto& posting : *postings) {
-        scores[posting.doc_id] += ScoreTerm(term, posting);
+        scores[posting.doc_id] += ScorePosting(posting, idf, avg_len);
       }
     }
   }
@@ -150,14 +155,16 @@ std::vector<SearchResult> Bm25Ranker::Search(const std::string& query,
     ranked.emplace_back(doc_id, score);
   }
 
-  std::sort(ranked.begin(), ranked.end(),
-            [](const auto& a, const auto& b) { return a.second > b.second; });
-  if (ranked.size() > top_k) ranked.resize(top_k);
+  // Only the top_k need ordering; partial_sort avoids sorting every match.
+  const size_t keep = std::min(top_k, ranked.size());
+  std::partial_sort(ranked.begin(), ranked.begin() + keep, ranked.end(),
+                    [](const auto& a, const auto& b) { return a.second > b.second; });
+  ranked.resize(keep);
 
   std::vector<SearchResult> results;
   results.reserve(ranked.size());
   for (const auto& [doc_id, score] : ranked) {
-    const DocumentMeta* meta = index_.GetDocumentMeta(doc_id);
+    const DocumentMeta* meta = index_.GetDocumentMetaLocked(doc_id);
     if (meta == nullptr) continue;
     results.push_back({doc_id, score, meta->url, meta->title, meta->snippet});
   }
