@@ -7,7 +7,7 @@ React frontend -- all containerized with Prometheus/Grafana monitoring.
 
 ## Demo
 
-<!-- VIDEO: drag docs/screenshots/atlas-demo.webm into this README in GitHub's web editor and replace this line with the link it generates -->
+[atlas-demo.webm](https://github.com/user-attachments/assets/36c50cf0-dade-47df-90f4-22c9b5a439ee)
 
 Phrase search over a corpus of Wikipedia articles fetched by the crawler, ranked with BM25:
 
