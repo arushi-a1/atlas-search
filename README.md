@@ -7,11 +7,8 @@ React frontend -- all containerized with Prometheus/Grafana monitoring.
 
 ## Demo
 
-[atlas-demo.webm](https://github.com/user-attachments/assets/36c50cf0-dade-47df-90f4-22c9b5a439ee)
-
 Phrase search over a corpus of Wikipedia articles fetched by the crawler, ranked with BM25:
-
-![Atlas search results for "inverted index"](docs/screenshots/atlas-search-phrase.png)
+[atlas-demo.webm](https://github.com/user-attachments/assets/36c50cf0-dade-47df-90f4-22c9b5a439ee)
 
 ## Features
 
