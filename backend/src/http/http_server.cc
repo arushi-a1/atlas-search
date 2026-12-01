@@ -5,7 +5,12 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#if defined(__APPLE__)
+#include <sys/event.h>
+#include <sys/time.h>
+#else
 #include <sys/epoll.h>
+#endif
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -162,6 +167,15 @@ int HttpServer::CreateListenSocket() {
 
 void HttpServer::Run() {
   listen_fd_ = CreateListenSocket();
+#if defined(__APPLE__)
+  // macOS has no epoll; kqueue provides the same readiness notification.
+  epoll_fd_ = kqueue();
+  if (epoll_fd_ < 0) throw std::runtime_error("kqueue() failed");
+
+  struct kevent change;
+  EV_SET(&change, listen_fd_, EVFILT_READ, EV_ADD, 0, 0, nullptr);
+  kevent(epoll_fd_, &change, 1, nullptr, 0, nullptr);
+#else
   epoll_fd_ = epoll_create1(0);
   if (epoll_fd_ < 0) throw std::runtime_error("epoll_create1() failed");
 
@@ -169,6 +183,7 @@ void HttpServer::Run() {
   ev.events = EPOLLIN;
   ev.data.fd = listen_fd_;
   epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, listen_fd_, &ev);
+#endif
 
   running_ = true;
   DSE_LOG_INFO("http_server", "Listening on " + bind_address_ + ":" +
@@ -180,12 +195,26 @@ void HttpServer::Stop() { running_ = false; }
 
 void HttpServer::AcceptLoop() {
   constexpr int kMaxEvents = 64;
+#if defined(__APPLE__)
+  struct kevent events[kMaxEvents];
+  const timespec timeout{0, 500 * 1000 * 1000};  // 500 ms
+#else
   epoll_event events[kMaxEvents];
+#endif
 
   while (running_) {
+#if defined(__APPLE__)
+    int n = kevent(epoll_fd_, nullptr, 0, events, kMaxEvents, &timeout);
+#else
     int n = epoll_wait(epoll_fd_, events, kMaxEvents, 500 /* ms */);
+#endif
     for (int i = 0; i < n; ++i) {
-      if (events[i].data.fd == listen_fd_) {
+#if defined(__APPLE__)
+      const int ready_fd = static_cast<int>(events[i].ident);
+#else
+      const int ready_fd = events[i].data.fd;
+#endif
+      if (ready_fd == listen_fd_) {
         sockaddr_in client_addr{};
         socklen_t len = sizeof(client_addr);
         int client_fd = accept(listen_fd_,
